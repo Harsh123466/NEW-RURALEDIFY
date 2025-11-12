@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Trigonometry Trials</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Cinzel', serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            background-color: #fdf6e3; /* Parchment color */
+            color: #583e2e;
+        }
+        .container {
+            display: flex;
+            align-items: flex-start;
+            gap: 30px;
+        }
+        canvas {
+            border: 3px solid #856d5b;
+            background-color: #fff;
+            border-radius: 50%;
+            box-shadow: 0 0 20px rgba(0,0,0,0.2);
+        }
+        .panel {
+            width: 250px;
+            padding: 20px;
+            background-color: #f3e9d2;
+            border: 2px solid #c8b89e;
+            border-radius: 10px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+        }
+        h3 {
+            text-align: center;
+            margin-top: 0;
+            font-size: 24px;
+            color: #8c4c2e;
+        }
+        .info-display, .controls {
+            margin-bottom: 20px;
+        }
+        .info-display p {
+            font-size: 18px;
+            margin: 10px 0;
+        }
+        .info-display span {
+            font-weight: bold;
+            font-size: 20px;
+            color: #d35400;
+        }
+        label {
+            font-size: 16px;
+            font-weight: bold;
+        }
+        input {
+            width: 100%;
+            padding: 8px;
+            margin-top: 5px;
+            box-sizing: border-box;
+            border: 2px solid #c8b89e;
+            border-radius: 5px;
+            background-color: #fdf6e3;
+            font-family: 'Cinzel', serif;
+            font-size: 16px;
+            text-align: center;
+        }
+        button {
+            width: 100%;
+            padding: 12px;
+            font-size: 18px;
+            font-family: 'Cinzel', serif;
+            font-weight: 700;
+            cursor: pointer;
+            border: none;
+            border-radius: 5px;
+            background-color: #8c4c2e;
+            color: #fdf6e3;
+            margin-top: 10px;
+            transition: background-color 0.2s;
+        }
+        button:hover {
+            background-color: #a96648;
+        }
+        button:disabled {
+            background-color: #a1887f;
+            cursor: not-allowed;
+        }
+        #message {
+            font-size: 14px;
+            color: #8c4c2e;
+            min-height: 40px; /* Reserve space for two lines of text */
+            display: flex;
+            font-weight: bold;
+            text-align: center;
+            align-items: center;
+            justify-content: center;
+        }
+        .instructions {
+            text-align: center;
+            margin-bottom: 20px;
+            max-width: 600px;
+            font-size: 16px;
+            line-height: 1.5;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>The Trigonometry Trials</h1>
+    <p class="instructions">An archer's test of skill! A target will appear on the unit circle. Enter the correct angle in degrees to hit the bullseye. This will help you master the unit circle and learn how angles relate to (x, y) coordinates.</p>
+    <div class="container">
+        <canvas id="gameCanvas" width="450" height="450"></canvas>
+        <div class="panel">
+            <h3>Archer's Log</h3>
+            <div class="info-display">
+                <p style="display: none;">Target Angle: <span id="targetAngleDisplay">?</span></p>
+                <p>Score: <span id="scoreDisplay">0</span></p>
+                <p>Lives: <span id="livesDisplay">3</span></p>
+            </div>
+            <div class="controls">
+                <label for="angleInput">Enter Angle (degrees):</label>
+                <input type="number" id="angleInput" min="0" max="360">
+                <button id="shootButton">Shoot!</button>
+                <button id="restartButton" style="display: none; background-color: #d35400;">Play Again</button>
+            </div>
+            <p id="message"></p>
+        </div>
+    </div>
+
+<script>
+    // --- DOM Elements ---
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const angleInput = document.getElementById('angleInput');
+    const shootButton = document.getElementById('shootButton');
+    const targetAngleDisplay = document.getElementById('targetAngleDisplay');
+    const scoreDisplay = document.getElementById('scoreDisplay');
+    const livesDisplay = document.getElementById('livesDisplay');
+    const messageDisplay = document.getElementById('message');
+    const restartButton = document.getElementById('restartButton');
+
+    // --- Game Constants & State ---
+    const centerX = canvas.width / 2;
+    const centerY = canvas.height / 2;
+    const radius = canvas.width / 2 - 30;
+    // Common angles on the unit circle
+    const possibleAngles = [0, 30, 45, 60, 90, 120, 135, 150, 180, 210, 225, 240, 270, 300, 315, 330];
+    
+    let score = 0;
+    let targetAngle = 0;
+    let arrow = null; // { angle, progress }
+    let isShooting = false;
+    let lives = 3;
+
+    // --- Utility Functions ---
+    function toRadians(degrees) {
+        return degrees * (Math.PI / 180);
+    }
+
+    function getCoords(angle) {
+        const rad = toRadians(angle);
+        return {
+            x: centerX + radius * Math.cos(rad),
+            y: centerY - radius * Math.sin(rad) // Y is inverted in canvas
+        };
+    }
+
+    // --- Drawing Functions ---
+    function drawUnitCircle() {
+        // Circle
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+        ctx.strokeStyle = '#c8b89e';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Axes
+        ctx.beginPath();
+        ctx.moveTo(centerX - radius - 10, centerY);
+        ctx.lineTo(centerX + radius + 10, centerY);
+        ctx.moveTo(centerX, centerY - radius - 10);
+        ctx.lineTo(centerX, centerY + radius + 10);
+        ctx.strokeStyle = '#dcd0ba';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // Angle labels
+        ctx.font = "12px 'Cinzel'";
+        ctx.fillStyle = '#a1887f';
+        ctx.fillText("0°", centerX + radius + 5, centerY + 4);
+        ctx.fillText("90°", centerX - 6, centerY - radius - 5);
+        ctx.fillText("180°", centerX - radius - 25, centerY + 4);
+        ctx.fillText("270°", centerX - 10, centerY + radius + 15);
+    }
+
+    function drawTarget(angle) {
+        const coords = getCoords(angle);
+        ctx.beginPath();
+        ctx.arc(coords.x, coords.y, 15, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(211, 84, 0, 0.3)';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(coords.x, coords.y, 10, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(211, 84, 0, 0.6)';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(coords.x, coords.y, 5, 0, Math.PI * 2);
+        ctx.fillStyle = '#d35400';
+        ctx.fill();
+    }
+
+    function drawArcher() {
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, 10, 0, Math.PI * 2);
+        ctx.fillStyle = '#8c4c2e';
+        ctx.fill();
+    }
+
+    function drawArrow() {
+        if (!arrow) return;
+        const rad = toRadians(arrow.angle);
+        const length = radius * arrow.progress;
+        const endX = centerX + length * Math.cos(rad);
+        const endY = centerY - length * Math.sin(rad);
+
+        ctx.beginPath();
+        ctx.moveTo(centerX, centerY);
+        ctx.lineTo(endX, endY);
+        ctx.strokeStyle = '#583e2e';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+    }
+
+    // --- Game Logic ---
+    function newRound() {
+        isShooting = false;
+        arrow = null;
+        angleInput.value = '';
+        angleInput.disabled = false;
+        angleInput.focus();
+        shootButton.disabled = false;
+
+        const lastAngle = targetAngle;
+        // Ensure the new angle is different from the last one
+        do {
+            targetAngle = possibleAngles[Math.floor(Math.random() * possibleAngles.length)];
+        } while (targetAngle === lastAngle);
+
+        messageDisplay.textContent = 'Aim your bow!';
+    }
+
+    function handleShotResult(playerAngle) {
+        // Calculate the shortest distance between angles (handles wrapping around 360)
+        const diff = Math.min(Math.abs(playerAngle - targetAngle), 360 - Math.abs(playerAngle - targetAngle));
+        let nextRoundDelay = 2500; // Default delay
+
+        if (diff === 0) {
+            score += 100;
+            const cosValue = Math.cos(toRadians(targetAngle)).toFixed(2);
+            const sinValue = Math.sin(toRadians(targetAngle)).toFixed(2);
+            messageDisplay.innerHTML = `Bullseye! +100<br/>Concept: For ${targetAngle}°, the point (x,y) is (cos θ, sin θ) = (${cosValue}, ${sinValue})`;
+            nextRoundDelay = 4500; // Longer delay to read the concept
+        } else if (diff <= 5) {
+            score += 50;
+            messageDisplay.textContent = `So close! +50 points. You were off by ${diff.toFixed(0)}°.`;
+        } else if (diff <= 15) {
+            score += 20;
+            messageDisplay.textContent = `Good try! +20 points. Off by ${diff.toFixed(0)}°.`;
+        } else {
+            lives--;
+            livesDisplay.textContent = lives;
+            messageDisplay.textContent = `Miss! The target was at ${targetAngle}°`;
+        }
+        scoreDisplay.textContent = score;
+
+        if (lives <= 0) {
+            gameOver();
+        } else {
+            setTimeout(newRound, nextRoundDelay);
+        }
+    }
+
+    function gameOver() {
+        isShooting = false;
+        messageDisplay.textContent = `Game Over! Final Score: ${score}`;
+        angleInput.disabled = true;
+        shootButton.style.display = 'none';
+        shootButton.disabled = true;
+        restartButton.style.display = 'block';
+    }
+
+    function shoot() {
+        const playerAngle = parseInt(angleInput.value);
+        if (isNaN(playerAngle)) {
+            messageDisplay.textContent = 'Please enter a valid angle.';
+            return;
+        }
+
+        isShooting = true;
+        angleInput.disabled = true;
+        shootButton.disabled = true;
+        arrow = { angle: playerAngle, progress: 0 };
+
+        const animation = setInterval(() => {
+            arrow.progress += 0.05;
+            if (arrow.progress >= 1) {
+                clearInterval(animation);
+                handleShotResult(playerAngle);
+            }
+        }, 16);
+    }
+
+    // --- Main Loop ---
+    function gameLoop() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        drawUnitCircle();
+        drawTarget(targetAngle);
+        drawArcher();
+
+        if (isShooting) {
+            drawArrow();
+        }
+
+        requestAnimationFrame(gameLoop);
+    }
+
+    // --- Event Listeners ---
+    shootButton.addEventListener('click', shoot);
+    restartButton.addEventListener('click', resetGame);
+
+    angleInput.addEventListener('keyup', (event) => {
+        if (event.key === 'Enter') {
+            shoot();
+        }
+    });
+
+    function resetGame() {
+        score = 0;
+        lives = 3;
+        scoreDisplay.textContent = score;
+        livesDisplay.textContent = lives;
+        restartButton.style.display = 'none';
+        shootButton.style.display = 'block';
+        newRound();
+    }
+
+    // --- Initial Setup ---
+    resetGame();
+    gameLoop();
+
+</script>
+
+</body>
+</html>

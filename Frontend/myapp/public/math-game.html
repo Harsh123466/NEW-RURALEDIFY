@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Math Maze Challenge</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Roboto Mono', monospace;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding-top: 20px; /* Position content at the top */
+            min-height: 100vh;
+            margin: 0;
+            box-sizing: border-box; /* Ensure padding is included in height calculation */
+            background-color: #1a1a2e;
+            color: #e0e1dd;
+        }
+        h1 {
+            font-size: 3em;
+            color: #f7c548;
+        }
+        #game-container {
+            display: flex;
+            gap: 20px;
+            align-items: flex-start;
+        }
+        #game-canvas {
+            border: 2px solid #f7c548;
+            background-color: #16213e;
+        }
+        .ui-panel {
+            width: 200px;
+            padding: 20px;
+            background-color: #0f3460;
+            border-radius: 8px;
+            border: 2px solid #537895;
+        }
+        .ui-panel h2 {
+            margin-top: 0;
+            text-align: center;
+            color: #f7c548;
+        }
+        .ui-panel p {
+            font-size: 18px;
+        }
+        #problem-modal {
+            display: none; /* Hidden by default */
+            position: relative;
+            background: rgba(15, 52, 96, 0.9);
+            padding: 30px;
+            border-radius: 10px;
+            border: 2px solid #f7c548;
+            text-align: center;
+            box-shadow: 0 0 20px #000;
+        }
+        #problem-modal.visible {
+            display: block;
+        }
+        #problem-text {
+            font-size: 24px;
+            margin-bottom: 20px;
+        }
+        #problem-input {
+            padding: 8px;
+            font-size: 20px;
+            width: 100px;
+            text-align: center;
+            background: #1a1a2e;
+            color: #e0e1dd;
+            border: 1px solid #537895;
+        }
+        #feedback-text {
+            margin-top: 15px;
+            min-height: 20px;
+            color: #f7c548;
+        }
+        #d-pad-controls {
+            display: none; /* Hidden on desktop */
+            grid-template-columns: 1fr 1fr 1fr;
+            grid-template-rows: 1fr 1fr 1fr;
+            width: 150px;
+            height: 150px;
+            margin-top: 20px;
+        }
+        #d-pad-controls button {
+            background-color: #0f3460;
+            border: 2px solid #537895;
+            color: #f7c548;
+            font-size: 24px;
+            cursor: pointer;
+            user-select: none; /* Prevents text selection on tap */
+        }
+        #up-btn { grid-column: 2; grid-row: 1; }
+        #left-btn { grid-column: 1; grid-row: 2; }
+        #down-btn { grid-column: 2; grid-row: 3; }
+        #right-btn { grid-column: 3; grid-row: 2; }
+
+        /* Media query to show D-pad only on smaller screens */
+        @media (max-width: 800px) {
+            #d-pad-controls {
+                display: grid;
+            }
+            .ui-panel {
+                display: none; /* Hide side panel on mobile to save space */
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Math Maze Challenge</h1>
+    <div id="game-container">
+        <canvas id="game-canvas" width="500" height="500"></canvas>
+        <div class="ui-panel">
+            <h2>Status</h2>
+            <p>Lives: <span id="lives-display">3</span></p>
+            <p>Find the <span style="color: #e94560;">red exit</span>!</p>
+            <hr>
+            <h2>Controls</h2>
+            <p>Use Arrow Keys to move.</p>
+        </div>
+        <div id="problem-modal">
+            <div id="problem-text"></div>
+            <input type="text" id="problem-input">
+            <div id="feedback-text"></div>
+        </div>
+    </div>
+    <div id="d-pad-controls">
+        <button id="up-btn">▲</button>
+        <button id="left-btn">◄</button>
+        <button id="down-btn">▼</button>
+        <button id="right-btn">►</button>
+    </div>
+
+<script>
+    // --- DOM Elements ---
+    const canvas = document.getElementById('game-canvas');
+    const ctx = canvas.getContext('2d');
+    const livesDisplay = document.getElementById('lives-display');
+    const problemModal = document.getElementById('problem-modal');
+    const problemText = document.getElementById('problem-text');
+    const problemInput = document.getElementById('problem-input');
+    const feedbackText = document.getElementById('feedback-text');
+    // D-pad buttons
+    const upBtn = document.getElementById('up-btn');
+    const downBtn = document.getElementById('down-btn');
+    const leftBtn = document.getElementById('left-btn');
+    const rightBtn = document.getElementById('right-btn');
+
+    // --- Game Constants ---
+    const COLS = 25;
+    const ROWS = 25;
+    const CELL_SIZE = canvas.width / COLS;
+    const WALL_COLOR = '#537895';
+    const PLAYER_COLOR = '#f7c548';
+    const EXIT_COLOR = '#e94560';
+    const GATE_COLOR = '#1f8a70';
+
+    // --- Utility Functions ---
+    function getRandomInt(min, max) {
+        return Math.floor(Math.random() * (max - min + 1)) + min;
+    }
+
+    // --- Problem Generation ---
+    function generateProblem() {
+        const a = getRandomInt(-10, 20);
+        const b = getRandomInt(2, 10);
+        return { question: `${a} * ${b}`, answer: a * b };
+    }
+
+    // --- Game State ---
+    let maze, player, exit, gates, currentGate;
+    let lives;
+
+    // --- Maze Generation (Recursive Backtracking) ---
+    function generateMaze(cols, rows) {
+        let grid = Array(rows).fill(null).map(() => Array(cols).fill(null).map(() => ({
+            top: true, right: true, bottom: true, left: true, visited: false
+        })));
+
+        function carve(cx, cy) {
+            grid[cy][cx].visited = true;
+            const directions = [[0, -1], [1, 0], [0, 1], [-1, 0]]; // N, E, S, W
+            directions.sort(() => Math.random() - 0.5);
+
+            for (let [dx, dy] of directions) {
+                const nx = cx + dx, ny = cy + dy;
+                if (ny >= 0 && ny < rows && nx >= 0 && nx < cols && !grid[ny][nx].visited) {
+                    if (dx === 1) { grid[cy][cx].right = false; grid[ny][nx].left = false; }
+                    if (dx === -1) { grid[cy][cx].left = false; grid[ny][nx].right = false; }
+                    if (dy === 1) { grid[cy][cx].bottom = false; grid[ny][nx].top = false; }
+                    if (dy === -1) { grid[cy][cx].top = false; grid[ny][nx].bottom = false; }
+                    carve(nx, ny);
+                }
+            }
+        }
+        carve(0, 0);
+        return grid;
+    }
+
+    // --- Drawing Functions ---
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        // Draw maze walls
+        ctx.strokeStyle = WALL_COLOR;
+        ctx.lineWidth = 2;
+        for (let y = 0; y < ROWS; y++) {
+            for (let x = 0; x < COLS; x++) {
+                if (maze[y][x].top) { ctx.beginPath(); ctx.moveTo(x * CELL_SIZE, y * CELL_SIZE); ctx.lineTo((x + 1) * CELL_SIZE, y * CELL_SIZE); ctx.stroke(); }
+                if (maze[y][x].right) { ctx.beginPath(); ctx.moveTo((x + 1) * CELL_SIZE, y * CELL_SIZE); ctx.lineTo((x + 1) * CELL_SIZE, (y + 1) * CELL_SIZE); ctx.stroke(); }
+                if (maze[y][x].bottom) { ctx.beginPath(); ctx.moveTo((x + 1) * CELL_SIZE, (y + 1) * CELL_SIZE); ctx.lineTo(x * CELL_SIZE, (y + 1) * CELL_SIZE); ctx.stroke(); }
+                if (maze[y][x].left) { ctx.beginPath(); ctx.moveTo(x * CELL_SIZE, (y + 1) * CELL_SIZE); ctx.lineTo(x * CELL_SIZE, y * CELL_SIZE); ctx.stroke(); }
+            }
+        }
+        // Draw gates, exit, player
+        gates.forEach(g => { ctx.fillStyle = GATE_COLOR; ctx.fillRect(g.x * CELL_SIZE + 2, g.y * CELL_SIZE + 2, CELL_SIZE - 4, CELL_SIZE - 4); });
+        ctx.fillStyle = EXIT_COLOR; ctx.fillRect(exit.x * CELL_SIZE + 2, exit.y * CELL_SIZE + 2, CELL_SIZE - 4, CELL_SIZE - 4);
+        ctx.fillStyle = PLAYER_COLOR; ctx.fillRect(player.x * CELL_SIZE + 4, player.y * CELL_SIZE + 4, CELL_SIZE - 8, CELL_SIZE - 8);
+    }
+
+    // --- Game Logic ---
+    function startGame() {
+        maze = generateMaze(COLS, ROWS);
+        player = { x: 0, y: 0 };
+        exit = { x: COLS - 1, y: ROWS - 1 };
+        lives = 3;
+        livesDisplay.textContent = lives;
+        gates = [];
+        for (let i = 0; i < 5; i++) { // Add 5 gates
+            gates.push({ x: getRandomInt(1, COLS - 2), y: getRandomInt(1, ROWS - 2), problem: generateProblem() });
+        }
+        problemModal.classList.remove('visible');
+        draw();
+    }
+
+    function movePlayer(dx, dy) {
+        if (problemModal.classList.contains('visible')) return; // Don't move if modal is open
+        const { x, y } = player;
+        const cell = maze[y][x];
+        let canMove = false;
+        if (dx === 1 && !cell.right) canMove = true;
+        if (dx === -1 && !cell.left) canMove = true;
+        if (dy === 1 && !cell.bottom) canMove = true;
+        if (dy === -1 && !cell.top) canMove = true;
+
+        if (canMove) {
+            player.x += dx;
+            player.y += dy;
+            checkPosition();
+            draw();
+        }
+    }
+
+    function checkPosition() {
+        // Check for win
+        if (player.x === exit.x && player.y === exit.y) {
+            alert("You escaped the maze! Well done!");
+            startGame();
+        }
+        // Check for gate collision
+        const gateIndex = gates.findIndex(g => g.x === player.x && g.y === player.y);
+        if (gateIndex > -1) {
+            currentGate = gates[gateIndex];
+            problemText.textContent = currentGate.problem.question;
+            problemInput.value = '';
+            feedbackText.textContent = '';
+            problemModal.classList.add('visible');
+            problemInput.focus();
+        }
+    }
+
+    function checkAnswer() {
+        const userAnswer = parseInt(problemInput.value);
+        if (userAnswer === currentGate.problem.answer) {
+            feedbackText.textContent = "Correct! The gate is open.";
+            gates = gates.filter(g => g !== currentGate); // Remove the gate
+            setTimeout(() => {
+                problemModal.classList.remove('visible');
+                draw();
+            }, 1000);
+        } else {
+            feedbackText.textContent = "Incorrect! The gate remains locked.";
+            lives--;
+            livesDisplay.textContent = lives;
+            if (lives <= 0) {
+                alert("Game Over! You ran out of lives.");
+                startGame();
+            }
+            setTimeout(() => {
+                problemModal.classList.remove('visible');
+            }, 1500);
+        }
+    }
+
+    // --- Event Listeners ---
+    window.addEventListener('keydown', (e) => {
+        if (problemModal.classList.contains('visible')) {
+            if (e.key === 'Enter') checkAnswer();
+            return;
+        }
+        switch (e.key) {
+            case 'ArrowUp': movePlayer(0, -1); break;
+            case 'ArrowDown': movePlayer(0, 1); break;
+            case 'ArrowLeft': movePlayer(-1, 0); break;
+            case 'ArrowRight': movePlayer(1, 0); break;
+        }
+    });
+
+    // Add listeners for on-screen D-pad controls
+    upBtn.addEventListener('click', () => movePlayer(0, -1));
+    downBtn.addEventListener('click', () => movePlayer(0, 1));
+    leftBtn.addEventListener('click', () => movePlayer(-1, 0));
+    rightBtn.addEventListener('click', () => movePlayer(1, 0));
+
+    // --- Initial Setup ---
+    startGame();
+
+</script>
+
+</body>
+</html>
